@@ -95,13 +95,16 @@ class TestimonyContractTest {
         Fixtures.testifyRequest(witness, factId).expectError(Expect.CONFLICT);
     }
 
-    /** QUIRK Q9: the executor may testify their own fact. */
     @Test
-    void executorMayTestifyOwnFact() {
+    void nobodyCanTestifyTheirOwnFact() {
         Session executor = Fixtures.newParticipant();
         UUID factId = Fixtures.recordFact(executor);
+        UUID adminsFact = Fixtures.recordFact(Fixtures.admin());
 
-        Fixtures.testifyRequest(executor, factId).createdId();
+        Fixtures.testifyRequest(executor, factId).expectError(Expect.NOT_OWNER);
+        Fixtures.testifyRequest(Fixtures.admin(), adminsFact).expectError(Expect.NOT_OWNER);
+
+        assertThat(Fixtures.getFact(executor, factId).get("testimonies")).isEmpty();
     }
 
     @Test
@@ -109,12 +112,9 @@ class TestimonyContractTest {
         Fixtures.testifyRequest(Fixtures.newParticipant(), UUID.randomUUID()).expectError(Expect.NOT_FOUND);
     }
 
-    /** QUIRK Q10: testimonies of an unknown fact are an empty page, not "not found". */
     @Test
-    void testimoniesOfUnknownFactAreEmpty() {
-        assertThat(Http.get(testimoniesOf(UUID.randomUUID())).as(Fixtures.newParticipant()).send()
-                .expectStatus(Expect.OK).items(PAGE))
-                .isEmpty();
+    void testimoniesOfUnknownFactAreNotFound() {
+        Http.get(testimoniesOf(UUID.randomUUID())).as(Fixtures.newParticipant()).send().expectError(Expect.NOT_FOUND);
     }
 
     private static void assertTestimony(JsonNode testimony, UUID id, Session witness) {

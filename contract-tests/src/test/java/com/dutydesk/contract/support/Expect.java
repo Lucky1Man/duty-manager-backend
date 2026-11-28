@@ -13,7 +13,7 @@ public final class Expect {
     public static final int UNAUTHORIZED = 401;
     /** The caller's role may not do this. */
     public static final int FORBIDDEN = 403;
-    /** The caller may not act on another participant's data. */
+    /** The caller may not act on another participant's data, or testifies their own fact. */
     public static final int NOT_OWNER = 403;
     /** The resource in the path does not exist. */
     public static final int NOT_FOUND = 404;

@@ -80,9 +80,15 @@ public class TemplateServiceImpl extends RoleBasedMappingService implements Temp
     @Override
     public void updateTemplate(UUID id, UpdateTemplateDTO templateUpdates) {
         Template template = getRawTemplate(id);
-        // A name that is already taken is ignored (kept as current behavior).
-        if (templateUpdates.getName() != null && templateRepository.findByName(templateUpdates.getName()).isEmpty()) {
-            template.setName(templateUpdates.getName());
+        String newName = templateUpdates.getName();
+        if (newName != null) {
+            templateRepository.findByName(newName)
+                    .filter(other -> !other.getId().equals(id))
+                    .ifPresent(other -> {
+                        throw new ServiceException("Template with name %s already exists".formatted(newName),
+                                HttpStatus.CONFLICT);
+                    });
+            template.setName(newName);
         }
         if (templateUpdates.getDescription() != null) {
             template.setDescription(templateUpdates.getDescription());

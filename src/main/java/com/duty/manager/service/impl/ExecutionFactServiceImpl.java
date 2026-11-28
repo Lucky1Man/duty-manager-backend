@@ -86,8 +86,17 @@ public class ExecutionFactServiceImpl extends RoleBasedMappingService implements
         return id == null ? null : supplier.apply(id);
     }
 
+    /** Participants record facts only for themselves; admins may record for anyone. */
     @Override
     public UUID recordExecutionFact(RecordExecutionFactDTO factDTO) {
+        authAwareCall(authentication -> {
+            boolean forThemselves = participantRepository.findByEmail(authentication.getName())
+                    .map(caller -> caller.getId().equals(factDTO.getExecutorId()))
+                    .orElse(false);
+            if (!forThemselves && !containsRole(authentication, Role.ADMIN)) {
+                throw new ServiceException("You may record execution facts only for yourself", HttpStatus.FORBIDDEN);
+            }
+        });
         if (!participantRepository.existsById(factDTO.getExecutorId())) {
             throw new ServiceException("Executor %s does not exist".formatted(factDTO.getExecutorId()),
                     HttpStatus.UNPROCESSABLE_ENTITY);
@@ -175,20 +184,21 @@ public class ExecutionFactServiceImpl extends RoleBasedMappingService implements
                 () -> new ServiceException("Execution fact %s not found".formatted(id), HttpStatus.NOT_FOUND));
     }
 
-    /** Deleting someone else's fact is silently ignored (kept as current behavior). */
+    /** Participants delete only their own facts; admins may delete any. Testified facts can not be deleted. */
     @Override
     public void deleteExecutionFact(UUID factId) {
         ExecutionFact fact = getRawExecutionFact(factId);
+        authAwareCall(authentication -> {
+            if (!fact.getExecutor().getEmail().equals(authentication.getName()) &&
+                    !containsRole(authentication, Role.ADMIN)) {
+                throw new ServiceException("You are not allowed to delete this execution fact", HttpStatus.FORBIDDEN);
+            }
+        });
         if (!fact.getTestimonies().isEmpty()) {
             throw new ServiceException("You can not delete this execution fact as it was testified.",
                     HttpStatus.CONFLICT);
         }
-        authAwareCall(authentication -> {
-            if (fact.getExecutor().getEmail().equals(authentication.getName()) ||
-                    containsRole(authentication, Role.ADMIN)) {
-                executionFactRepository.delete(fact);
-            }
-        });
+        executionFactRepository.delete(fact);
     }
 
     @FunctionalInterface

@@ -48,17 +48,18 @@ re-run without a reset.
 Reads that combine data from different contexts (participant names, template names on facts) may lag in an
 event-driven implementation; tests that read them retry for `eventualTimeoutMs` (`support/Eventually.java`).
 
-## Quirks kept on purpose
+## Business rules
 
-Business rules that look odd but were left as they are. Each is pinned by a test marked `QUIRK`.
-
-| Id | Behavior | Test |
-|---|---|---|
-| Q6 | Renaming a template to a taken name answers 204 and keeps the old name | `TemplateContractTest` |
-| Q7 | Any participant may record a fact for another participant | `ExecutionFactContractTest` |
-| Q8 | Deleting someone else's fact answers 204 but deletes nothing | `ExecutionFactContractTest` |
-| Q9 | The executor may testify their own fact | `TestimonyContractTest` |
-| Q10 | Testimonies of an unknown fact: empty page, not 404 | `TestimonyContractTest` |
+| Rule | Violation |
+|---|---|
+| Only admins create, update and delete templates | 403 |
+| Template names are unique (create and rename) | 409 |
+| Participants record, finish and delete only their own facts; admins may do it for anyone | 403 |
+| A testified fact can not be deleted | 409 |
+| A fact can be finished once | 409 |
+| Nobody testifies their own fact, and each witness testifies a fact once | 403 / 409 |
+| Participants change only their own password (admins: anyone's), with the correct old password | 403 / 400 |
+| Guests only read | 403 |
 
 ## Layout
 

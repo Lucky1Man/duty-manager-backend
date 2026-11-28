@@ -193,17 +193,28 @@ class TemplateContractTest {
                 .expectError(Expect.NOT_FOUND);
     }
 
-    /** QUIRK Q6: renaming to a name that is already taken succeeds but silently keeps the old name. */
     @Test
-    void renameToATakenNameIsIgnored() {
+    void renamingToATakenNameIsAConflict() {
         TemplateRef template = Fixtures.newTemplate();
         TemplateRef other = Fixtures.newTemplate();
 
         Http.put(TEMPLATES + "/" + template.id()).as(Fixtures.admin()).json(Map.of("name", other.name())).send()
-                .expectNoContent();
+                .expectError(Expect.CONFLICT);
 
         assertThat(Fixtures.getTemplate(Fixtures.admin(), template.id()).get("name").asText())
                 .isEqualTo(template.name());
+    }
+
+    @Test
+    void keepingTheSameNameIsNotAConflict() {
+        TemplateRef template = Fixtures.newTemplate("Old description");
+
+        Http.put(TEMPLATES + "/" + template.id()).as(Fixtures.admin())
+                .json(Map.of("name", template.name(), "description", "New description")).send()
+                .expectNoContent();
+
+        assertThat(Fixtures.getTemplate(Fixtures.admin(), template.id()).get("description").asText())
+                .isEqualTo("New description");
     }
 
     @Test

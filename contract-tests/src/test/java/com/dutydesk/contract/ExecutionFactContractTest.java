@@ -115,9 +115,7 @@ class ExecutionFactContractTest {
 
     @Test
     void unknownExecutorIsRejectedWithoutLeakingInternals() {
-        Session participant = Fixtures.newParticipant();
-
-        String detail = Fixtures.recordRequest(participant, UUID.randomUUID(), null, "Ghost work")
+        String detail = Fixtures.recordRequest(Fixtures.admin(), UUID.randomUUID(), null, "Ghost work")
                 .expectError(Expect.UNKNOWN_REFERENCE).json().get("detail").asText();
 
         assertThat(detail).doesNotContainIgnoringCase("insert into").doesNotContainIgnoringCase("constraint");
@@ -131,16 +129,23 @@ class ExecutionFactContractTest {
                 .expectError(Expect.UNKNOWN_REFERENCE);
     }
 
-    /** QUIRK Q7: any participant may record a fact for another participant. */
     @Test
-    void participantMayRecordAFactForSomeoneElse() {
+    void participantCannotRecordAFactForSomeoneElse() {
         Session recorder = Fixtures.newParticipant();
         Session executor = Fixtures.newParticipant();
 
-        UUID factId = Fixtures.recordRequest(recorder, executor.id(), null, "On behalf").createdId();
+        Fixtures.recordRequest(recorder, executor.id(), null, "On behalf").expectError(Expect.NOT_OWNER);
+        Fixtures.recordRequest(recorder, UUID.randomUUID(), null, "On behalf").expectError(Expect.NOT_OWNER);
+    }
+
+    @Test
+    void adminRecordsAFactForAnyone() {
+        Session executor = Fixtures.newParticipant();
+
+        UUID factId = Fixtures.recordRequest(Fixtures.admin(), executor.id(), null, "On behalf").createdId();
 
         Eventually.check(() -> {
-            JsonNode fact = Fixtures.getFact(recorder, factId);
+            JsonNode fact = Fixtures.getFact(executor, factId);
             assertThat(fact.get("executorId").asText()).isEqualTo(executor.id().toString());
             assertThat(fact.get("executorFullName").asText()).isEqualTo(executor.fullName());
         });
@@ -223,13 +228,12 @@ class ExecutionFactContractTest {
         Fixtures.getFactRequest(executor, factId).expectStatus(Expect.OK);
     }
 
-    /** QUIRK Q8: deleting someone else's fact succeeds but deletes nothing. */
     @Test
-    void deletingSomeoneElsesFactIsIgnored() {
+    void participantCannotDeleteSomeoneElsesFact() {
         Session executor = Fixtures.newParticipant();
         UUID factId = Fixtures.recordFact(executor);
 
-        Http.delete(FACTS + "/" + factId).as(Fixtures.newParticipant()).send().expectNoContent();
+        Http.delete(FACTS + "/" + factId).as(Fixtures.newParticipant()).send().expectError(Expect.NOT_OWNER);
 
         Fixtures.getFactRequest(executor, factId).expectStatus(Expect.OK);
     }

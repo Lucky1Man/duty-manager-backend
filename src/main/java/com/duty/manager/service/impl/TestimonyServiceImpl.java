@@ -2,6 +2,7 @@ package com.duty.manager.service.impl;
 
 import com.duty.manager.dto.GetTestimonyDTO;
 import com.duty.manager.dto.PageResponse;
+import com.duty.manager.entity.ExecutionFact;
 import com.duty.manager.entity.Role;
 import com.duty.manager.entity.Testimony;
 import com.duty.manager.repository.ExecutionFactRepository;
@@ -49,8 +50,9 @@ public class TestimonyServiceImpl extends RoleBasedMappingService implements Tes
                 .orElseThrow(() -> new ServiceException("Participant %s not found".formatted(authentication.getName()),
                         HttpStatus.NOT_FOUND))
                 .getId();
-        if (!executionFactRepository.existsById(executionFactId)) {
-            throw new ServiceException("Execution fact %s not found".formatted(executionFactId), HttpStatus.NOT_FOUND);
+        ExecutionFact fact = executionFactRepository.findById(executionFactId).orElseThrow(() -> notFound(executionFactId));
+        if (fact.getExecutor().getId().equals(witnessId)) {
+            throw new ServiceException("You can not testify your own execution fact", HttpStatus.FORBIDDEN);
         }
         if (testimonyRepository.findByExecutionFactIdAndWitnessId(executionFactId, witnessId).isPresent()) {
             throw new ServiceException("You have already testified execution fact %s".formatted(executionFactId),
@@ -58,20 +60,26 @@ public class TestimonyServiceImpl extends RoleBasedMappingService implements Tes
         }
         return testimonyRepository.save(
                 Testimony.builder()
-                        .withExecutionFact(executionFactRepository.getReferenceById(executionFactId))
+                        .withExecutionFact(fact)
                         .withWitness(participantRepository.getReferenceById(witnessId))
                         .withTimestamp(timeService.utcNow())
                         .build()
         ).getId();
     }
 
-    /** An unknown fact has no testimonies, so the page is empty (kept as current behavior). */
     @Override
     public PageResponse<GetTestimonyDTO> getTestimoniesForExecutionFact(UUID executionFactId, Integer page,
                                                                         Integer pageSize) {
+        if (!executionFactRepository.existsById(executionFactId)) {
+            throw notFound(executionFactId);
+        }
         return PageResponse.of(
                 testimonyRepository.findAllByExecutionFactId(executionFactId, PageRequest.of(page, pageSize, ORDER)),
                 testimony -> super.mapToDto(testimony, GetTestimonyDTO.class, Role.GUEST));
+    }
+
+    private static ServiceException notFound(UUID executionFactId) {
+        return new ServiceException("Execution fact %s not found".formatted(executionFactId), HttpStatus.NOT_FOUND);
     }
 
 }
