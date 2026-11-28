@@ -49,21 +49,24 @@ public final class Fixtures {
 
     private static Session toSession(Response response, String password) {
         JsonNode body = response.json();
-        return new Session(UUID.fromString(body.get("id").asText()), body.get("email").asText(), password,
-                body.get("fullName").asText(), body.get("jwt").asText());
+        JsonNode participant = body.get("participant");
+        return new Session(UUID.fromString(participant.get("id").asText()), participant.get("email").asText(),
+                password, participant.get("fullName").asText(), body.get("token").asText());
     }
 
     public static Response registerRequest(String fullName, String email, String password) {
-        return Http.post("/api/v1/participants").as(admin())
-                .json(Map.of("fullName", fullName, "email", email, "password", password))
-                .send();
+        Map<String, Object> body = new HashMap<>();
+        body.put("fullName", fullName);
+        body.put("email", email);
+        body.put("password", password);
+        return Http.post("/api/v1/participants").as(admin()).json(body).send();
     }
 
     /** Registers a new participant (as admin) and logs them in. */
     public static Session newParticipant() {
         String fullName = Unique.name("Participant");
         String email = Unique.email();
-        registerRequest(fullName, email, PASSWORD).expectStatus(Expect.CREATED).uuid();
+        registerRequest(fullName, email, PASSWORD).createdId();
         return login(email, PASSWORD);
     }
 
@@ -79,7 +82,7 @@ public final class Fixtures {
         Map<String, Object> body = new HashMap<>();
         body.put("name", name);
         body.put("description", description);
-        UUID id = Http.post("/api/v1/templates").as(admin()).json(body).send().expectStatus(Expect.CREATED).uuid();
+        UUID id = Http.post("/api/v1/templates").as(admin()).json(body).send().createdId();
         return new TemplateRef(id, name, description);
     }
 
@@ -93,7 +96,7 @@ public final class Fixtures {
 
     /** The executor records their own fact. */
     public static UUID recordFact(Session executor, UUID templateId, String description) {
-        return recordRequest(executor, executor.id(), templateId, description).expectStatus(Expect.CREATED).uuid();
+        return recordRequest(executor, executor.id(), templateId, description).createdId();
     }
 
     public static UUID recordFact(Session executor) {
@@ -101,11 +104,11 @@ public final class Fixtures {
     }
 
     public static Response finishRequest(Session as, UUID factId) {
-        return Http.post("/api/v1/execution-facts/finished").as(as).json(factId.toString()).send();
+        return Http.post("/api/v1/execution-facts/" + factId + "/finish").as(as).send();
     }
 
     public static void finish(Session as, UUID factId) {
-        finishRequest(as, factId).expectStatus(Expect.OK);
+        finishRequest(as, factId).expectNoContent();
     }
 
     public static Response testifyRequest(Session witness, UUID factId) {
@@ -113,7 +116,7 @@ public final class Fixtures {
     }
 
     public static UUID testify(Session witness, UUID factId) {
-        return testifyRequest(witness, factId).expectStatus(Expect.CREATED).uuid();
+        return testifyRequest(witness, factId).createdId();
     }
 
     public static Response getFactRequest(Session as, UUID factId) {
@@ -124,8 +127,13 @@ public final class Fixtures {
         return getFactRequest(as, factId).expectStatus(Expect.OK).matchesSchema("execution-fact").json();
     }
 
-    public static JsonNode getTemplate(Session as, Object identifier) {
-        return Http.get("/api/v1/templates/" + Http.segment(identifier)).as(as).send()
+    public static JsonNode getTemplate(Session as, UUID id) {
+        return Http.get("/api/v1/templates/" + id).as(as).send()
+                .expectStatus(Expect.OK).matchesSchema("template").json();
+    }
+
+    public static JsonNode getTemplateByName(Session as, String name) {
+        return Http.get("/api/v1/templates/by-name/" + Http.segment(name)).as(as).send()
                 .expectStatus(Expect.OK).matchesSchema("template").json();
     }
 }

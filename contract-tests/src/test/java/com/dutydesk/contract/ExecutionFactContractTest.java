@@ -5,6 +5,7 @@ import com.dutydesk.contract.support.Expect;
 import com.dutydesk.contract.support.Fixtures;
 import com.dutydesk.contract.support.Fixtures.TemplateRef;
 import com.dutydesk.contract.support.Http;
+import com.dutydesk.contract.support.Response;
 import com.dutydesk.contract.support.Session;
 import com.dutydesk.contract.support.Times;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -18,15 +19,17 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** /api/v1/execution-facts: recording, reading, finishing and deleting a single fact. */
 class ExecutionFactContractTest {
 
+    private static final String FACTS = "/api/v1/execution-facts";
+
     @Test
     void recordingWithATemplateCopiesItsDescription() {
         TemplateRef template = Fixtures.newTemplate("Take out the trash");
         Session participant = Fixtures.newParticipant();
 
-        UUID factId = Fixtures.recordRequest(participant, participant.id(), template.id(), null)
-                .expectStatus(Expect.CREATED)
-                .uuid();
+        Response response = Fixtures.recordRequest(participant, participant.id(), template.id(), null);
+        UUID factId = response.createdId();
 
+        assertThat(response.header("Location")).isEqualTo(FACTS + "/" + factId);
         Eventually.check(() -> {
             JsonNode fact = Fixtures.getFact(participant, factId);
             assertThat(fact.get("id").asText()).isEqualTo(factId.toString());
@@ -81,7 +84,7 @@ class ExecutionFactContractTest {
 
         Http.put("/api/v1/templates/" + template.id()).as(Fixtures.admin())
                 .json(Map.of("name", newName, "description", "Changed text")).send()
-                .expectStatus(Expect.OK);
+                .expectNoContent();
 
         Eventually.check(() -> {
             JsonNode fact = Fixtures.getFact(participant, factId);
@@ -94,21 +97,37 @@ class ExecutionFactContractTest {
     void factNeedsADescriptionOrATemplate() {
         Session participant = Fixtures.newParticipant();
 
-        Fixtures.recordRequest(participant, participant.id(), null, null).expectError(Expect.BAD_REQUEST);
+        JsonNode problem = Fixtures.recordRequest(participant, participant.id(), null, null)
+                .expectError(Expect.BAD_REQUEST).json();
+
+        assertThat(ParticipantContractTest.fieldsOf(problem)).containsExactly((String) null);
     }
 
     @Test
     void factNeedsAnExecutor() {
         Session participant = Fixtures.newParticipant();
 
-        Fixtures.recordRequest(participant, null, null, "No executor").expectError(Expect.BAD_REQUEST);
+        JsonNode problem = Fixtures.recordRequest(participant, null, null, "No executor")
+                .expectError(Expect.BAD_REQUEST).json();
+
+        assertThat(ParticipantContractTest.fieldsOf(problem)).containsExactly("executorId");
     }
 
     @Test
-    void unknownExecutorIsRejected() {
+    void unknownExecutorIsRejectedWithoutLeakingInternals() {
         Session participant = Fixtures.newParticipant();
 
-        Fixtures.recordRequest(participant, UUID.randomUUID(), null, "Ghost work")
+        String detail = Fixtures.recordRequest(participant, UUID.randomUUID(), null, "Ghost work")
+                .expectError(Expect.UNKNOWN_REFERENCE).json().get("detail").asText();
+
+        assertThat(detail).doesNotContainIgnoringCase("insert into").doesNotContainIgnoringCase("constraint");
+    }
+
+    @Test
+    void unknownTemplateIsRejected() {
+        Session participant = Fixtures.newParticipant();
+
+        Fixtures.recordRequest(participant, participant.id(), UUID.randomUUID(), null)
                 .expectError(Expect.UNKNOWN_REFERENCE);
     }
 
@@ -118,8 +137,7 @@ class ExecutionFactContractTest {
         Session recorder = Fixtures.newParticipant();
         Session executor = Fixtures.newParticipant();
 
-        UUID factId = Fixtures.recordRequest(recorder, executor.id(), null, "On behalf")
-                .expectStatus(Expect.CREATED).uuid();
+        UUID factId = Fixtures.recordRequest(recorder, executor.id(), null, "On behalf").createdId();
 
         Eventually.check(() -> {
             JsonNode fact = Fixtures.getFact(recorder, factId);
@@ -134,11 +152,16 @@ class ExecutionFactContractTest {
     }
 
     @Test
+    void factIdMustBeAUuid() {
+        Http.get(FACTS + "/not-a-uuid").as(Fixtures.newParticipant()).send().expectError(Expect.BAD_REQUEST);
+    }
+
+    @Test
     void executorFinishesOwnFact() {
         Session participant = Fixtures.newParticipant();
         UUID factId = Fixtures.recordFact(participant);
 
-        Fixtures.finishRequest(participant, factId).expectStatus(Expect.OK).expectEmptyBody();
+        Fixtures.finishRequest(participant, factId).expectNoContent();
 
         JsonNode fact = Fixtures.getFact(participant, factId);
         assertThat(fact.get("finishTime").isNull()).isFalse();
@@ -146,21 +169,20 @@ class ExecutionFactContractTest {
     }
 
     @Test
-    void factCannotBeFinishedTwice() {
+    void finishingTwiceIsAConflict() {
         Session participant = Fixtures.newParticipant();
         UUID factId = Fixtures.recordFact(participant);
         Fixtures.finish(participant, factId);
 
-        Fixtures.finishRequest(participant, factId).expectError(Expect.BAD_REQUEST);
+        Fixtures.finishRequest(participant, factId).expectError(Expect.CONFLICT);
     }
 
     @Test
     void participantCannotFinishSomeoneElsesFact() {
         Session executor = Fixtures.newParticipant();
-        Session other = Fixtures.newParticipant();
         UUID factId = Fixtures.recordFact(executor);
 
-        Fixtures.finishRequest(other, factId).expectError(Expect.NOT_OWNER);
+        Fixtures.finishRequest(Fixtures.newParticipant(), factId).expectError(Expect.NOT_OWNER);
 
         assertThat(Fixtures.getFact(executor, factId).get("finishTime").isNull()).isTrue();
     }
@@ -170,7 +192,7 @@ class ExecutionFactContractTest {
         Session executor = Fixtures.newParticipant();
         UUID factId = Fixtures.recordFact(executor);
 
-        Fixtures.finishRequest(Fixtures.admin(), factId).expectStatus(Expect.OK);
+        Fixtures.finishRequest(Fixtures.admin(), factId).expectNoContent();
 
         assertThat(Fixtures.getFact(executor, factId).get("finishTime").isNull()).isFalse();
     }
@@ -181,41 +203,33 @@ class ExecutionFactContractTest {
     }
 
     @Test
-    void finishRequiresAUuidBody() {
-        Http.post("/api/v1/execution-facts/finished").as(Fixtures.newParticipant()).json("not-a-uuid").send()
-                .expectError(Expect.BAD_REQUEST);
-    }
-
-    @Test
     void executorDeletesOwnFact() {
         Session participant = Fixtures.newParticipant();
         UUID factId = Fixtures.recordFact(participant);
 
-        Http.delete("/api/v1/execution-facts/" + factId).as(participant).send()
-                .expectStatus(Expect.OK).expectEmptyBody();
+        Http.delete(FACTS + "/" + factId).as(participant).send().expectNoContent();
 
         Fixtures.getFactRequest(participant, factId).expectError(Expect.NOT_FOUND);
     }
 
     @Test
-    void testifiedFactCannotBeDeleted() {
+    void deletingATestifiedFactIsAConflict() {
         Session executor = Fixtures.newParticipant();
         UUID factId = Fixtures.recordFact(executor);
         Fixtures.testify(Fixtures.newParticipant(), factId);
 
-        Http.delete("/api/v1/execution-facts/" + factId).as(executor).send().expectError(Expect.BAD_REQUEST);
+        Http.delete(FACTS + "/" + factId).as(executor).send().expectError(Expect.CONFLICT);
 
         Fixtures.getFactRequest(executor, factId).expectStatus(Expect.OK);
     }
 
-    /** QUIRK Q8: deleting someone else's fact answers 200 but deletes nothing. */
+    /** QUIRK Q8: deleting someone else's fact succeeds but deletes nothing. */
     @Test
     void deletingSomeoneElsesFactIsIgnored() {
         Session executor = Fixtures.newParticipant();
         UUID factId = Fixtures.recordFact(executor);
 
-        Http.delete("/api/v1/execution-facts/" + factId).as(Fixtures.newParticipant()).send()
-                .expectStatus(Expect.OK);
+        Http.delete(FACTS + "/" + factId).as(Fixtures.newParticipant()).send().expectNoContent();
 
         Fixtures.getFactRequest(executor, factId).expectStatus(Expect.OK);
     }
@@ -225,14 +239,14 @@ class ExecutionFactContractTest {
         Session executor = Fixtures.newParticipant();
         UUID factId = Fixtures.recordFact(executor);
 
-        Http.delete("/api/v1/execution-facts/" + factId).as(Fixtures.admin()).send().expectStatus(Expect.OK);
+        Http.delete(FACTS + "/" + factId).as(Fixtures.admin()).send().expectNoContent();
 
         Fixtures.getFactRequest(executor, factId).expectError(Expect.NOT_FOUND);
     }
 
     @Test
     void deletingUnknownFactIsNotFound() {
-        Http.delete("/api/v1/execution-facts/" + UUID.randomUUID()).as(Fixtures.newParticipant()).send()
+        Http.delete(FACTS + "/" + UUID.randomUUID()).as(Fixtures.newParticipant()).send()
                 .expectError(Expect.NOT_FOUND);
     }
 }

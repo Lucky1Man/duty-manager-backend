@@ -1,6 +1,9 @@
 package com.duty.manager.service.impl;
 
+import com.duty.manager.config.RequestTimeZone;
 import com.duty.manager.dto.GetExecutionFactDTO;
+import com.duty.manager.dto.GetTestimonyDTO;
+import com.duty.manager.dto.PageResponse;
 import com.duty.manager.dto.RecordExecutionFactDTO;
 import com.duty.manager.entity.ExecutionFact;
 import com.duty.manager.entity.Role;
@@ -10,45 +13,37 @@ import com.duty.manager.repository.TemplateRepository;
 import com.duty.manager.service.ExecutionFactService;
 import com.duty.manager.service.ServiceException;
 import com.duty.manager.service.TimeService;
-import jakarta.annotation.Nullable;
 import jakarta.annotation.PostConstruct;
 import jakarta.transaction.Transactional;
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.NotNull;
 import org.modelmapper.Converter;
 import org.modelmapper.ModelMapper;
 import org.modelmapper.PropertyMap;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
-import org.springframework.format.datetime.standard.DateTimeContext;
-import org.springframework.format.datetime.standard.DateTimeContextHolder;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
-import java.time.ZoneId;
-import java.time.ZoneOffset;
-import java.util.LinkedList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
-import java.util.function.Supplier;
 
 @Service
 @Transactional
 public class ExecutionFactServiceImpl extends RoleBasedMappingService implements ExecutionFactService {
 
-    public static final int MAXIMAL_PAGE_SIZE = 200;
+    private static final Sort ORDER = Sort.by(Sort.Order.desc("startTime"), Sort.Order.desc("id"));
+    private static final Comparator<GetTestimonyDTO> TESTIMONY_ORDER =
+            Comparator.comparing(GetTestimonyDTO::getTimestamp).thenComparing(GetTestimonyDTO::getId);
 
     private final ExecutionFactRepository executionFactRepository;
-
     private final TimeService timeService;
-
     private final ModelMapper modelMapper;
-
     private final TemplateRepository templateRepository;
-
     private final ParticipantRepository participantRepository;
 
     public ExecutionFactServiceImpl(ModelMapper modelMapper,
@@ -88,122 +83,25 @@ public class ExecutionFactServiceImpl extends RoleBasedMappingService implements
     }
 
     private <E> E getNullableReferenceById(UUID id, Function<UUID, E> supplier) {
-        if (id == null) {
-            return null;
-        } else {
-            return supplier.apply(id);
-        }
-    }
-
-    @Override
-    public List<GetExecutionFactDTO> getFinishedForDateRange(@NotNull LocalDateTime from, @Nullable LocalDateTime to,
-                                                             @Nullable @Max(200) Integer pageSize) {
-        return getExecutionFactDTOS(from, to, pageSize, executionFactRepository::getAllFinishedInRange);
-    }
-
-    private List<GetExecutionFactDTO> getExecutionFactDTOS(LocalDateTime from, LocalDateTime to, Integer pageSize,
-                                                           TripletFunction<LocalDateTime,
-                                                                   LocalDateTime,
-                                                                   Pageable,
-                                                                   List<ExecutionFact>> factSupplier) {
-        DateTimeContext ctx = DateTimeContextHolder.getDateTimeContext();
-        if (to == null) {
-            to = timeService.utcNow();
-        } else {
-            to = getUtcZonedTime(to, ctx);
-        }
-        from = getUtcZonedTime(from, ctx);
-        if (pageSize == null) {
-            pageSize = MAXIMAL_PAGE_SIZE;
-        }
-        if (from.isAfter(to)) {
-            throw new ServiceException("From date can not be after to date");
-        } else if (from.isAfter(timeService.utcNow())) {
-            return new LinkedList<>();
-        }
-        return factSupplier.apply(from, to, PageRequest.ofSize(pageSize)).stream()
-                .map(this::mapEntityToGetDTO)
-                .toList();
-    }
-
-    private LocalDateTime getUtcZonedTime(LocalDateTime dateTime, DateTimeContext ctx) {
-        ZoneId id;
-        if(ctx == null) {
-            return dateTime;
-        } else {
-            id = ctx.getTimeZone();
-            if(id == null) {
-                return dateTime;
-            }
-        }
-        return dateTime.atZone(id).withZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
-    }
-
-    private GetExecutionFactDTO mapEntityToGetDTO(ExecutionFact fact) {
-        GetExecutionFactDTO getDTO = super.mapToDto(fact, GetExecutionFactDTO.class, Role.GUEST);
-        getDTO.getTestimonies().forEach(t -> {
-            t.setTemplateName(getDTO.getTemplateName());
-            t.setSecured(getDTO.isSecured());
-        });
-        return getDTO;
+        return id == null ? null : supplier.apply(id);
     }
 
     @Override
     public UUID recordExecutionFact(RecordExecutionFactDTO factDTO) {
+        if (!participantRepository.existsById(factDTO.getExecutorId())) {
+            throw new ServiceException("Executor %s does not exist".formatted(factDTO.getExecutorId()),
+                    HttpStatus.UNPROCESSABLE_ENTITY);
+        }
+        if (factDTO.getTemplateId() != null && !templateRepository.existsById(factDTO.getTemplateId())) {
+            throw new ServiceException("Template %s does not exist".formatted(factDTO.getTemplateId()),
+                    HttpStatus.UNPROCESSABLE_ENTITY);
+        }
         ExecutionFact fact = modelMapper.map(factDTO, ExecutionFact.class);
-        if (factDTO.getDescription() == null ||
-                factDTO.getDescription().trim().isEmpty() && factDTO.getTemplateId() != null) {
+        boolean noOwnDescription = factDTO.getDescription() == null || factDTO.getDescription().isBlank();
+        if (noOwnDescription && fact.getTemplate() != null) {
             fact.setDescription(fact.getTemplate().getDescription());
         }
         return executionFactRepository.save(fact).getId();
-    }
-
-    @Override
-    public List<GetExecutionFactDTO> getFinishedForDateRangeForParticipant(@NotNull LocalDateTime from,
-                                                                           @Nullable LocalDateTime to,
-                                                                           @NotNull UUID participantId,
-                                                                           @Nullable @Max(200) Integer pageSize) {
-        return getExecutionFactDTOS(from, to, pageSize, (validatedFrom, notNullTo, pageable) -> executionFactRepository
-                .getAllFinishedInRangeForParticipant(validatedFrom, notNullTo, participantId, pageable)
-        );
-    }
-
-    @Override
-    public void finishExecution(UUID id, Authentication authentication) {
-        ExecutionFact executionFact = getRawExecutionFact(id);
-        if (!authentication.getName().equals(executionFact.getExecutor().getEmail()) &&
-                !authentication.getAuthorities().contains(Role.ADMIN)) {
-            throw new ServiceException("You are not allowed to finish this execution fact", HttpStatus.FORBIDDEN);
-        }
-        if (executionFact.getFinishTime() != null) {
-            throw new ServiceException("Execution fact with id %s is already finished".formatted(id));
-        }
-        executionFact.setFinishTime(timeService.utcNow());
-        executionFactRepository.flush();
-    }
-
-    private ExecutionFact getRawExecutionFact(UUID id) {
-        return executionFactRepository.findById(id).orElseThrow(notFound(id.toString()));
-    }
-
-    private Supplier<ServiceException> notFound(String identifier) {
-        return () -> new ServiceException("Execution fact with id %s not found".formatted(identifier), HttpStatus.NOT_FOUND);
-    }
-
-    @Override
-    public List<GetExecutionFactDTO> getActiveForDateRange(@NotNull LocalDateTime from, @Nullable LocalDateTime to,
-                                                           @Nullable @Max(200) Integer pageSize) {
-        return getExecutionFactDTOS(from, to, pageSize, executionFactRepository::getAllActiveInRange);
-    }
-
-    @Override
-    public List<GetExecutionFactDTO> getActiveForDateRangeForParticipant(@NotNull LocalDateTime from,
-                                                                         @Nullable LocalDateTime to,
-                                                                         @NotNull UUID participantId,
-                                                                         @Nullable @Max(200) Integer pageSize) {
-        return getExecutionFactDTOS(from, to, pageSize, (validatedFrom, notNullTo, pageable) -> executionFactRepository
-                .getAllActiveInRangeForParticipant(validatedFrom, notNullTo, participantId, pageable)
-        );
     }
 
     @Override
@@ -212,24 +110,78 @@ public class ExecutionFactServiceImpl extends RoleBasedMappingService implements
     }
 
     @Override
-    public List<GetExecutionFactDTO> getInRange(@NotNull LocalDateTime from, @Nullable LocalDateTime to,
-                                                @Nullable @Max(200) Integer pageSize) {
-        return getExecutionFactDTOS(from, to, pageSize, executionFactRepository::getAllInRange);
+    public PageResponse<GetExecutionFactDTO> getInRange(LocalDateTime from, LocalDateTime to, UUID executorId,
+                                                        Integer page, Integer pageSize) {
+        return query(from, to, page, pageSize, executorId == null
+                ? executionFactRepository::getAllInRange
+                : (f, t, p) -> executionFactRepository.getAllInRangeForParticipant(f, t, executorId, p));
     }
 
     @Override
-    public List<GetExecutionFactDTO> getInRangeForParticipant(@NotNull LocalDateTime from, @Nullable LocalDateTime to,
-                                                              @NotNull UUID participantId, @Nullable @Max(200) Integer pageSize) {
-        return getExecutionFactDTOS(from, to, pageSize, (validatedFrom, notNullTo, pageable) -> executionFactRepository
-                .getAllInRangeForParticipant(validatedFrom, notNullTo, participantId, pageable)
-        );
+    public PageResponse<GetExecutionFactDTO> getActiveInRange(LocalDateTime from, LocalDateTime to, UUID executorId,
+                                                              Integer page, Integer pageSize) {
+        return query(from, to, page, pageSize, executorId == null
+                ? executionFactRepository::getAllActiveInRange
+                : (f, t, p) -> executionFactRepository.getAllActiveInRangeForParticipant(f, t, executorId, p));
     }
 
+    @Override
+    public PageResponse<GetExecutionFactDTO> getFinishedInRange(LocalDateTime from, LocalDateTime to, UUID executorId,
+                                                                Integer page, Integer pageSize) {
+        return query(from, to, page, pageSize, executorId == null
+                ? executionFactRepository::getAllFinishedInRange
+                : (f, t, p) -> executionFactRepository.getAllFinishedInRangeForParticipant(f, t, executorId, p));
+    }
+
+    private PageResponse<GetExecutionFactDTO> query(LocalDateTime from, LocalDateTime to, int page, int pageSize,
+                                                    RangeQuery rangeQuery) {
+        LocalDateTime now = timeService.utcNow();
+        LocalDateTime utcFrom = RequestTimeZone.toUtc(from);
+        LocalDateTime utcTo = to == null ? now : RequestTimeZone.toUtc(to);
+        if (utcFrom.isAfter(utcTo)) {
+            throw new ServiceException("From date can not be after to date", HttpStatus.BAD_REQUEST);
+        }
+        if (utcFrom.isAfter(now)) {
+            return PageResponse.empty(page, pageSize);
+        }
+        return PageResponse.of(rangeQuery.find(utcFrom, utcTo, PageRequest.of(page, pageSize, ORDER)),
+                this::mapEntityToGetDTO);
+    }
+
+    private GetExecutionFactDTO mapEntityToGetDTO(ExecutionFact fact) {
+        GetExecutionFactDTO getDTO = super.mapToDto(fact, GetExecutionFactDTO.class, Role.GUEST);
+        List<GetTestimonyDTO> testimonies = getDTO.getTestimonies().stream().sorted(TESTIMONY_ORDER).toList();
+        testimonies.forEach(t -> t.setSecured(getDTO.isSecured()));
+        getDTO.setTestimonies(testimonies);
+        return getDTO;
+    }
+
+    @Override
+    public void finishExecution(UUID id, Authentication authentication) {
+        ExecutionFact executionFact = getRawExecutionFact(id);
+        if (!authentication.getName().equals(executionFact.getExecutor().getEmail()) &&
+                !containsRole(authentication, Role.ADMIN)) {
+            throw new ServiceException("You are not allowed to finish this execution fact", HttpStatus.FORBIDDEN);
+        }
+        if (executionFact.getFinishTime() != null) {
+            throw new ServiceException("Execution fact %s is already finished".formatted(id), HttpStatus.CONFLICT);
+        }
+        executionFact.setFinishTime(timeService.utcNow());
+        executionFactRepository.flush();
+    }
+
+    private ExecutionFact getRawExecutionFact(UUID id) {
+        return executionFactRepository.findById(id).orElseThrow(
+                () -> new ServiceException("Execution fact %s not found".formatted(id), HttpStatus.NOT_FOUND));
+    }
+
+    /** Deleting someone else's fact is silently ignored (kept as current behavior). */
     @Override
     public void deleteExecutionFact(UUID factId) {
         ExecutionFact fact = getRawExecutionFact(factId);
         if (!fact.getTestimonies().isEmpty()) {
-            throw new ServiceException("You can not delete this execution fact as it was testified.", HttpStatus.BAD_REQUEST);
+            throw new ServiceException("You can not delete this execution fact as it was testified.",
+                    HttpStatus.CONFLICT);
         }
         authAwareCall(authentication -> {
             if (fact.getExecutor().getEmail().equals(authentication.getName()) ||
@@ -240,8 +192,7 @@ public class ExecutionFactServiceImpl extends RoleBasedMappingService implements
     }
 
     @FunctionalInterface
-    public interface TripletFunction<A1, A2, A3, R> {
-        R apply(A1 argument1, A2 argument2, A3 argument3);
+    private interface RangeQuery {
+        Page<ExecutionFact> find(LocalDateTime from, LocalDateTime to, Pageable pageable);
     }
-
 }

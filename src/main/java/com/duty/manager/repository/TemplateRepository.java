@@ -1,12 +1,13 @@
 package com.duty.manager.repository;
 
 import com.duty.manager.entity.Template;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -15,20 +16,21 @@ public interface TemplateRepository extends JpaRepository<Template, UUID> {
 
     Optional<Template> findByName(String name);
 
+    /** Most similar names first. Pass an unsorted Pageable: the order is part of the query. */
     @Query(
             nativeQuery = true,
             value = """
-                    WITH similarity_query AS (
-                        SELECT *, word_similarity(name, :name) AS name_similarity
-                        FROM templates
-                    )
                     SELECT id, name, description, version
-                    FROM similarity_query
-                    WHERE name_similarity >= 0.1
-                    ORDER BY name_similarity desc
-                    LIMIT 50;
+                    FROM templates
+                    WHERE word_similarity(name, :name) >= 0.1
+                    ORDER BY word_similarity(name, :name) DESC, name ASC, id ASC
+                    """,
+            countQuery = """
+                    SELECT count(*)
+                    FROM templates
+                    WHERE word_similarity(name, :name) >= 0.1
                     """
     )
-    List<Template> fuzzySearchByName(@Param("name") String name);
+    Page<Template> fuzzySearchByName(@Param("name") String name, Pageable pageable);
 
 }

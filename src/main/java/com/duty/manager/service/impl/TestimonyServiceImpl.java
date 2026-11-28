@@ -1,6 +1,7 @@
 package com.duty.manager.service.impl;
 
 import com.duty.manager.dto.GetTestimonyDTO;
+import com.duty.manager.dto.PageResponse;
 import com.duty.manager.entity.Role;
 import com.duty.manager.entity.Testimony;
 import com.duty.manager.repository.ExecutionFactRepository;
@@ -10,30 +11,25 @@ import com.duty.manager.service.ServiceException;
 import com.duty.manager.service.TestimonyService;
 import com.duty.manager.service.TimeService;
 import jakarta.transaction.Transactional;
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotNull;
 import org.modelmapper.ModelMapper;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.stereotype.Service;
 
-import java.util.List;
 import java.util.UUID;
-import java.util.function.Supplier;
 
 @Service
 @Transactional
 public class TestimonyServiceImpl extends RoleBasedMappingService implements TestimonyService {
 
+    private static final Sort ORDER = Sort.by("timestamp", "id");
+
     private final TimeService timeService;
-
     private final TestimonyRepository testimonyRepository;
-
     private final ParticipantRepository participantRepository;
-
     private final ExecutionFactRepository executionFactRepository;
-
 
     public TestimonyServiceImpl(ModelMapper modelMapper,
                                 TimeService timeService,
@@ -48,11 +44,18 @@ public class TestimonyServiceImpl extends RoleBasedMappingService implements Tes
     }
 
     @Override
-    public UUID testifyExecutionFact(@NotNull UUID executionFactId, @NotNull Authentication authentication) {
+    public UUID testifyExecutionFact(UUID executionFactId, Authentication authentication) {
         UUID witnessId = participantRepository.findByEmail(authentication.getName())
-                .orElseThrow(notFound(authentication.getName())).getId();
-        checkIfExist(executionFactId);
-        throwIfPersonAlreadyTestifiedFact(executionFactId, witnessId);
+                .orElseThrow(() -> new ServiceException("Participant %s not found".formatted(authentication.getName()),
+                        HttpStatus.NOT_FOUND))
+                .getId();
+        if (!executionFactRepository.existsById(executionFactId)) {
+            throw new ServiceException("Execution fact %s not found".formatted(executionFactId), HttpStatus.NOT_FOUND);
+        }
+        if (testimonyRepository.findByExecutionFactIdAndWitnessId(executionFactId, witnessId).isPresent()) {
+            throw new ServiceException("You have already testified execution fact %s".formatted(executionFactId),
+                    HttpStatus.CONFLICT);
+        }
         return testimonyRepository.save(
                 Testimony.builder()
                         .withExecutionFact(executionFactRepository.getReferenceById(executionFactId))
@@ -62,34 +65,13 @@ public class TestimonyServiceImpl extends RoleBasedMappingService implements Tes
         ).getId();
     }
 
-    private Supplier<ServiceException> notFound(String identifier) {
-        return () -> new ServiceException("Participant with email %s not found".formatted(identifier));
-    }
-
-    private void checkIfExist(UUID executionFactId) {
-        executionFactRepository.getReferenceById(executionFactId);
-    }
-
-    private void throwIfPersonAlreadyTestifiedFact(UUID executionFactId, UUID witnessId) {
-        testimonyRepository.findByExecutionFactIdAndWitnessId(executionFactId, witnessId)
-                .ifPresent(t -> {
-                    throw new ServiceException("Execution fact with id %s was already witnesses by %s"
-                            .formatted(executionFactId, witnessId));
-                });
-    }
-
+    /** An unknown fact has no testimonies, so the page is empty (kept as current behavior). */
     @Override
-    public List<GetTestimonyDTO> getTestimoniesForExecutionFact(@NotNull UUID id, @Min(0) @NotNull Integer page,
-                                                                @Max(200) @NotNull Integer pageSize) {
-        return testimonyRepository.findAllByExecutionFactId(id, PageRequest.of(page, pageSize)).stream()
-                .map(this::mapToGetDTO)
-                .toList();
-    }
-
-    private GetTestimonyDTO mapToGetDTO(Testimony t) {
-        GetTestimonyDTO getDTO = super.mapToDto(t, GetTestimonyDTO.class, Role.GUEST);
-        getDTO.setTemplateName(t.getExecutionFact().getTemplate().getName());
-        return getDTO;
+    public PageResponse<GetTestimonyDTO> getTestimoniesForExecutionFact(UUID executionFactId, Integer page,
+                                                                        Integer pageSize) {
+        return PageResponse.of(
+                testimonyRepository.findAllByExecutionFactId(executionFactId, PageRequest.of(page, pageSize, ORDER)),
+                testimony -> super.mapToDto(testimony, GetTestimonyDTO.class, Role.GUEST));
     }
 
 }

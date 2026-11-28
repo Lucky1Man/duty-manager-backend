@@ -1,14 +1,12 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Login response: the participant plus a JWT",
+  "title": "Login response",
   "type": "object",
   "additionalProperties": false,
-  "required": ["id", "fullName", "email", "role", "jwt"],
+  "required": ["token", "expiresAt", "participant"],
   "properties": {
-    "id": { "$ref": "common.json#/definitions/uuid" },
-    "fullName": { "$ref": "common.json#/definitions/text" },
-    "email": { "$ref": "common.json#/definitions/text" },
-    "role": { "$ref": "common.json#/definitions/role" },
-    "jwt": { "type": "string", "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$" }
+    "token": { "type": "string", "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$" },
+    "expiresAt": { "$ref": "common.json#/definitions/dateTime" },
+    "participant": { "$ref": "participant.json" }
   }
 }

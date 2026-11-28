@@ -1,6 +1,7 @@
 package com.duty.manager.dto;
 
 import com.fasterxml.jackson.annotation.JsonGetter;
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import com.fasterxml.jackson.annotation.JsonSetter;
 import lombok.AllArgsConstructor;
 import lombok.Data;
@@ -14,6 +15,8 @@ import java.util.UUID;
 @Data
 @NoArgsConstructor
 @AllArgsConstructor
+@JsonPropertyOrder({"id", "executorId", "executorFullName", "templateId", "templateName", "description",
+        "startTime", "finishTime", "testimonies"})
 public class GetExecutionFactDTO extends GetSecuredDTO {
 
     private UUID id;

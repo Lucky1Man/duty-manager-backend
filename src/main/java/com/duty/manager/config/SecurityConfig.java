@@ -1,13 +1,13 @@
 package com.duty.manager.config;
 
 import com.duty.manager.entity.Role;
-import com.duty.manager.service.TimeService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.DispatcherType;
 import lombok.Generated;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationProvider;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -22,59 +22,58 @@ import org.springframework.web.cors.CorsConfigurationSource;
 @Configuration
 public class SecurityConfig {
 
-    public static final String API_V_1_TEMPLATES = "/api/v1/templates/*";
-    public static final String ANY_API_V_1 = "/api/v1/**";
+    private static final String ADMIN = Role.ADMIN.getName();
+    private static final String PARTICIPANT = Role.PARTICIPANT.getName();
+    private static final String[] TEMPLATES = {"/api/v1/templates", "/api/v1/templates/**"};
 
     private final JwtAuthenticationFilter jwtAuthenticationFilter;
     private final AuthenticationProvider authenticationProvider;
-    private final JwtExceptionFilter jwtExceptionFilter;
-    private final ObjectMapper objectMapper;
-    private final TimeService timeService;
+    private final ProblemResponseWriter problemResponseWriter;
     private final CorsConfigurationSource corsConfigurationSource;
 
     public SecurityConfig(JwtAuthenticationFilter jwtAuthenticationFilter,
                           AuthenticationProvider authenticationProvider,
-                          JwtExceptionFilter jwtExceptionFilter,
-                          ObjectMapper objectMapper,
-                          TimeService timeService,
+                          ProblemResponseWriter problemResponseWriter,
                           @Qualifier("corsConfigSource")
                           CorsConfigurationSource corsConfigurationSource) {
         this.jwtAuthenticationFilter = jwtAuthenticationFilter;
         this.authenticationProvider = authenticationProvider;
-        this.jwtExceptionFilter = jwtExceptionFilter;
-        this.objectMapper = objectMapper;
-        this.timeService = timeService;
+        this.problemResponseWriter = problemResponseWriter;
         this.corsConfigurationSource = corsConfigurationSource;
     }
 
+    /**
+     * Rules are checked top to bottom and the first match wins, so the specific admin-only rules must come
+     * before the generic "any participant may write" rule.
+     */
     @Bean
     public SecurityFilterChain filterChain(HttpSecurity http) throws Exception {
         http
-                .cors(httpSecurityCorsConfigurer -> httpSecurityCorsConfigurer.configurationSource(corsConfigurationSource))
+                .cors(cors -> cors.configurationSource(corsConfigurationSource))
                 .csrf(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(authorize -> authorize
+                        .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
+                        .requestMatchers("/error").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/v1/auth/jwt").permitAll()
                         .requestMatchers(HttpMethod.GET, "/swagger-ui/**", "/v3/api-docs/**").permitAll()
                         .requestMatchers("/actuator/**").permitAll()
-                        .requestMatchers(HttpMethod.POST, "/api/v1/participants").hasRole(Role.ADMIN.getName())
-                        .requestMatchers(HttpMethod.POST, ANY_API_V_1).hasAnyRole(Role.ADMIN.getName(), Role.PARTICIPANT.getName())
-                        .requestMatchers(HttpMethod.PUT, ANY_API_V_1).hasAnyRole(Role.ADMIN.getName(), Role.PARTICIPANT.getName())
-                        .requestMatchers(HttpMethod.DELETE, ANY_API_V_1).hasAnyRole(Role.ADMIN.getName(), Role.PARTICIPANT.getName())
-                        .requestMatchers(HttpMethod.DELETE, API_V_1_TEMPLATES).hasRole(Role.ADMIN.getName())
-                        .requestMatchers(HttpMethod.PUT, API_V_1_TEMPLATES).hasRole(Role.ADMIN.getName())
-                        .requestMatchers(HttpMethod.POST, API_V_1_TEMPLATES).hasRole(Role.ADMIN.getName())
+                        .requestMatchers(HttpMethod.POST, "/api/v1/participants").hasRole(ADMIN)
+                        .requestMatchers(HttpMethod.POST, TEMPLATES).hasRole(ADMIN)
+                        .requestMatchers(HttpMethod.PUT, TEMPLATES).hasRole(ADMIN)
+                        .requestMatchers(HttpMethod.DELETE, TEMPLATES).hasRole(ADMIN)
+                        .requestMatchers(HttpMethod.GET, "/api/v1/**").authenticated()
+                        .requestMatchers("/api/v1/**").hasAnyRole(ADMIN, PARTICIPANT)
                         .anyRequest().authenticated()
                 )
-                .sessionManagement(session -> session
-                        .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
+                .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+                .exceptionHandling(exceptions -> exceptions
+                        .authenticationEntryPoint(new RestResponseAuthenticationEntryPoint(problemResponseWriter))
+                        .accessDeniedHandler((request, response, denied) -> problemResponseWriter.write(
+                                request, response, HttpStatus.FORBIDDEN,
+                                "You are not allowed to perform this action"))
                 )
-                .exceptionHandling(exConf -> exConf.authenticationEntryPoint(
-                        new RestResponseAuthenticationEntryPoint(objectMapper, timeService)
-                ))
                 .authenticationProvider(authenticationProvider)
-                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)
-                .addFilterBefore(jwtExceptionFilter, JwtAuthenticationFilter.class);
+                .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);
         return http.build();
     }
-
 }

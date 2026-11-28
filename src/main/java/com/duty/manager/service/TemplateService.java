@@ -2,6 +2,7 @@ package com.duty.manager.service;
 
 import com.duty.manager.dto.CreateTemplateDTO;
 import com.duty.manager.dto.GetTemplateDTO;
+import com.duty.manager.dto.PageResponse;
 import com.duty.manager.dto.UpdateTemplateDTO;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
@@ -10,24 +11,29 @@ import jakarta.validation.constraints.NotNull;
 import org.hibernate.validator.constraints.Length;
 import org.springframework.validation.annotation.Validated;
 
-import java.util.List;
 import java.util.UUID;
 
 @Validated
 public interface TemplateService {
 
-    UUID createTemplate(@Valid CreateTemplateDTO templateDTO);
+    UUID createTemplate(@NotNull @Valid CreateTemplateDTO templateDTO);
 
-    List<GetTemplateDTO> getTemplates(@NotNull @Min(0) Integer page, @Max(50) @NotNull Integer pageSize);
+    /** Sorted by name. */
+    PageResponse<GetTemplateDTO> getTemplates(@NotNull @Min(0) Integer page,
+                                              @NotNull @Min(1) @Max(PageResponse.MAX_PAGE_SIZE) Integer pageSize);
 
-    GetTemplateDTO getTemplate(@NotNull String identifier);
+    /** Most similar names first. */
+    PageResponse<GetTemplateDTO> getTemplatesByFuzzyName(@NotNull @Length(min = 1, max = 100) String fuzzyName,
+                                                         @NotNull @Min(0) Integer page,
+                                                         @NotNull @Min(1) @Max(PageResponse.MAX_PAGE_SIZE)
+                                                         Integer pageSize);
 
-    void updateTemplate(@NotNull String identifier, @Valid UpdateTemplateDTO updateTemplateDTO);
+    GetTemplateDTO getTemplate(@NotNull UUID id);
 
-    void deleteTemplate(@NotNull String identifier);
+    GetTemplateDTO getTemplateByName(@NotNull String name);
 
-    Long getNumberOfEntities();
+    void updateTemplate(@NotNull UUID id, @NotNull @Valid UpdateTemplateDTO updateTemplateDTO);
 
-    List<GetTemplateDTO> getTemplatesByFuzzyName(@NotNull @Length(max = 100) String fuzzyName);
+    void deleteTemplate(@NotNull UUID id);
 
 }

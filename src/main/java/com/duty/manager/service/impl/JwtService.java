@@ -1,6 +1,8 @@
 package com.duty.manager.service.impl;
 
+import com.duty.manager.config.RequestTimeZone;
 import com.duty.manager.dto.GetParticipantDTO;
+import com.duty.manager.dto.LoginResponseDTO;
 import com.duty.manager.service.ParticipantService;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.Jwts;
@@ -42,20 +44,20 @@ public class JwtService {
         return claimResolver.apply(claims);
     }
 
-    public GetParticipantDTO generateToken(Map<String, Object> extraClaims, UserDetails userDetails) {
-        GetParticipantDTO participant = participantService.getParticipant(userDetails.getUsername());
+    public LoginResponseDTO generateToken(Map<String, Object> extraClaims, UserDetails userDetails) {
+        GetParticipantDTO participant = participantService.getParticipantByEmail(userDetails.getUsername());
+        Date expiresAt = new Date(System.currentTimeMillis() + expirationTime);
         String jwt = Jwts.builder()
                 .setClaims(extraClaims)
                 .setSubject(userDetails.getUsername())
                 .setIssuedAt(new Date())
-                .setExpiration(new Date(System.currentTimeMillis() + expirationTime))
+                .setExpiration(expiresAt)
                 .signWith(getSigningKey(), SignatureAlgorithm.HS256)
                 .compact();
-        participant.setJwt(jwt);
-        return participant;
+        return new LoginResponseDTO(jwt, expiresAt.toInstant().atZone(RequestTimeZone.current()), participant);
     }
 
-    public GetParticipantDTO generateToken(UserDetails userDetails) {
+    public LoginResponseDTO generateToken(UserDetails userDetails) {
         return generateToken(new HashMap<>(), userDetails);
     }
 

@@ -9,6 +9,9 @@ public class PasswordValidator implements ConstraintValidator<PasswordFormat, St
     // package com.duty.manager.validator.PasswordFormat
     @Override
     public boolean isValid(String value, ConstraintValidatorContext context) {
+        if (value == null) {
+            return true; // presence is checked by @NotNull
+        }
         return value.chars().allMatch(ch ->
                 Character.isLetter(ch) && Character.UnicodeScript.of(ch) == Character.UnicodeScript.LATIN ||
                         Character.isDigit(ch) ||

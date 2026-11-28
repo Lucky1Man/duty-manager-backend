@@ -1,0 +1,14 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Page of template items",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["items", "page", "pageSize", "totalItems", "totalPages"],
+  "properties": {
+    "items": { "type": "array", "maxItems": 200, "items": { "$ref": "template.json" } },
+    "page": { "type": "integer", "minimum": 0 },
+    "pageSize": { "type": "integer", "minimum": 1, "maximum": 200 },
+    "totalItems": { "type": "integer", "minimum": 0 },
+    "totalPages": { "type": "integer", "minimum": 0 }
+  }
+}

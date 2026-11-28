@@ -18,8 +18,8 @@ import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
  * GUEST accounts may only read, and see personal and descriptive text masked: the first two characters stay,
- * every other character becomes '*' (texts shorter than two characters become "***"). Ids are never masked.
- * Skipped when no guest account is configured (see Config).
+ * every other character becomes '*' (texts shorter than two characters become "***"). Ids and roles are never
+ * masked. Skipped when no guest account is configured (see Config).
  */
 class GuestAccessContractTest {
 
@@ -45,6 +45,7 @@ class GuestAccessContractTest {
         assertThat(seen.get("id").asText()).isEqualTo(participant.id().toString());
         assertThat(seen.get("fullName").asText()).isEqualTo(masked(participant.fullName()));
         assertThat(seen.get("email").asText()).isEqualTo(masked(participant.email()));
+        assertThat(seen.get("role").asText()).isEqualTo("PARTICIPANT");
     }
 
     @Test
@@ -74,7 +75,10 @@ class GuestAccessContractTest {
         JsonNode testimony = fact.at("/testimonies/0");
         assertThat(testimony.get("witnessId").asText()).isEqualTo(witness.id().toString());
         assertThat(testimony.get("witnessFullName").asText()).isEqualTo(masked(witness.fullName()));
-        assertThat(testimony.get("templateName").asText()).isEqualTo(masked(template.name()));
+
+        JsonNode listed = Http.get("/api/v1/execution-facts/" + factId + "/testimonies").as(guest).send()
+                .expectStatus(Expect.OK).matchesSchema("testimony-page").json().at("/items/0");
+        assertThat(listed.get("witnessFullName").asText()).isEqualTo(masked(witness.fullName()));
     }
 
     @Test

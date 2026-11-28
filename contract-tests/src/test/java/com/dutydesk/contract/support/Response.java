@@ -5,13 +5,14 @@ import com.fasterxml.jackson.databind.JsonNode;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
 /** An HTTP response with assertions that print the request and body when they fail. */
-public record Response(String request, int status, String contentType, String body) {
+public record Response(String request, int status, Map<String, List<String>> headers, String body) {
 
     public Response expectStatus(int expected) {
         assertThat(status)
@@ -26,14 +27,29 @@ public record Response(String request, int status, String contentType, String bo
         return this;
     }
 
-    /** Status plus the standard error body: {message, httpStatus, date}. */
+    /** Status plus an RFC 7807 problem body whose "status" equals the HTTP status. */
     public Response expectError(int expectedStatus) {
-        return expectStatus(expectedStatus).matchesSchema("error");
+        expectStatus(expectedStatus).matchesSchema("problem");
+        assertThat(header("Content-Type")).as("%s content type", request).startsWith("application/problem+json");
+        assertThat(json().get("status").asInt()).as("%s problem status", request).isEqualTo(expectedStatus);
+        return this;
     }
 
     public Response expectEmptyBody() {
         assertThat(body).withFailMessage("%s%n  expected an empty body but got: %s", request, body).isEmpty();
         return this;
+    }
+
+    /** 204 with no body: the shape of every successful command that returns nothing. */
+    public Response expectNoContent() {
+        return expectStatus(Expect.NO_CONTENT).expectEmptyBody();
+    }
+
+    public String header(String name) {
+        return headers.entrySet().stream()
+                .filter(e -> e.getKey().equalsIgnoreCase(name))
+                .flatMap(e -> e.getValue().stream())
+                .findFirst().orElse(null);
     }
 
     public JsonNode json() {
@@ -44,21 +60,21 @@ public record Response(String request, int status, String contentType, String bo
         }
     }
 
-    /** The body of create endpoints: a bare JSON string holding a UUID. */
-    public UUID uuid() {
-        matchesSchema("uuid");
-        return UUID.fromString(json().asText());
+    /** The id from a 201 response: {"id": "..."}. */
+    public UUID createdId() {
+        expectStatus(Expect.CREATED).matchesSchema("created");
+        return UUID.fromString(json().get("id").asText());
     }
 
-    public List<JsonNode> list() {
-        JsonNode node = json();
-        assertThat(node.isArray()).withFailMessage("%s%n  expected a JSON array but got: %s", request, body).isTrue();
+    /** The items of a page response; the page itself must match {schemaName}.json. */
+    public List<JsonNode> items(String pageSchema) {
+        matchesSchema(pageSchema);
         List<JsonNode> items = new ArrayList<>();
-        node.forEach(items::add);
+        json().get("items").forEach(items::add);
         return items;
     }
 
-    public List<String> ids() {
-        return list().stream().map(n -> n.get("id").asText()).toList();
+    public List<String> ids(String pageSchema) {
+        return items(pageSchema).stream().map(n -> n.get("id").asText()).toList();
     }
 }

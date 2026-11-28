@@ -1,10 +1,10 @@
 package com.duty.manager.controller;
 
 import com.duty.manager.dto.AuthenticationRequestDTO;
-import com.duty.manager.dto.GetParticipantDTO;
+import com.duty.manager.dto.LoginResponseDTO;
 import com.duty.manager.service.impl.JwtService;
+import io.swagger.v3.oas.annotations.Operation;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -23,18 +23,11 @@ public class AuthenticationController {
     private final JwtService jwtService;
 
     @PostMapping("/jwt")
-    public ResponseEntity<GetParticipantDTO> login(@RequestBody AuthenticationRequestDTO authenticationRequest) {
-        authenticationManager.authenticate(
-                new UsernamePasswordAuthenticationToken(
-                        authenticationRequest.getEmail(),
-                        authenticationRequest.getPassword())
-        );
-
-        return ResponseEntity.ok(
-                jwtService.generateToken(
-                        userDetailsService.loadUserByUsername(authenticationRequest.getEmail())
-                )
-        );
+    @Operation(description = "Logs in. Returns a JWT, its expiry and the logged-in participant. 401 on wrong credentials.")
+    public LoginResponseDTO login(@RequestBody AuthenticationRequestDTO authenticationRequest) {
+        authenticationManager.authenticate(new UsernamePasswordAuthenticationToken(
+                authenticationRequest.getEmail(), authenticationRequest.getPassword()));
+        return jwtService.generateToken(userDetailsService.loadUserByUsername(authenticationRequest.getEmail()));
     }
 
 }

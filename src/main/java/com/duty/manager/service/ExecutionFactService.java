@@ -1,44 +1,49 @@
 package com.duty.manager.service;
 
 import com.duty.manager.dto.GetExecutionFactDTO;
+import com.duty.manager.dto.PageResponse;
 import com.duty.manager.dto.RecordExecutionFactDTO;
 import jakarta.annotation.Nullable;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotNull;
 import org.springframework.security.core.Authentication;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
-import java.util.List;
 import java.util.UUID;
 
+/**
+ * Range queries read {@code from}/{@code to} in the request time zone; {@code to} defaults to now and
+ * {@code executorId} is optional. Results are sorted newest start time first.
+ */
 @Validated
 public interface ExecutionFactService {
 
-    List<GetExecutionFactDTO> getFinishedForDateRange(@NotNull LocalDateTime from, @Nullable LocalDateTime to,
-                                                      @Nullable @Max(200) Integer pageSize);
+    UUID recordExecutionFact(@NotNull @Valid RecordExecutionFactDTO factDTO);
 
-    UUID recordExecutionFact(@Valid RecordExecutionFactDTO factDTO);
+    GetExecutionFactDTO getById(@NotNull UUID id);
 
-    List<GetExecutionFactDTO> getFinishedForDateRangeForParticipant(@NotNull LocalDateTime from, @Nullable LocalDateTime to,
-                                                                    @NotNull UUID participantId, @Nullable @Max(200) Integer pageSize);
+    /** Facts that started or finished in the range. */
+    PageResponse<GetExecutionFactDTO> getInRange(@NotNull LocalDateTime from, @Nullable LocalDateTime to,
+                                                 @Nullable UUID executorId, @NotNull @Min(0) Integer page,
+                                                 @NotNull @Min(1) @Max(PageResponse.MAX_PAGE_SIZE) Integer pageSize);
 
-    void finishExecution(UUID id, Authentication authentication);
+    /** Unfinished facts that started in the range. */
+    PageResponse<GetExecutionFactDTO> getActiveInRange(@NotNull LocalDateTime from, @Nullable LocalDateTime to,
+                                                       @Nullable UUID executorId, @NotNull @Min(0) Integer page,
+                                                       @NotNull @Min(1) @Max(PageResponse.MAX_PAGE_SIZE)
+                                                       Integer pageSize);
 
-    List<GetExecutionFactDTO> getActiveForDateRange(@NotNull LocalDateTime from, @Nullable LocalDateTime to,
-                                                    @Nullable @Max(200) Integer pageSize);
+    /** Facts that finished in the range. */
+    PageResponse<GetExecutionFactDTO> getFinishedInRange(@NotNull LocalDateTime from, @Nullable LocalDateTime to,
+                                                         @Nullable UUID executorId, @NotNull @Min(0) Integer page,
+                                                         @NotNull @Min(1) @Max(PageResponse.MAX_PAGE_SIZE)
+                                                         Integer pageSize);
 
-    List<GetExecutionFactDTO> getActiveForDateRangeForParticipant(@NotNull LocalDateTime from, @Nullable LocalDateTime to,
-                                                                  @NotNull UUID participantId, @Nullable @Max(200) Integer pageSize);
+    void finishExecution(@NotNull UUID id, @NotNull Authentication authentication);
 
-    GetExecutionFactDTO getById(UUID id);
-
-    List<GetExecutionFactDTO> getInRange(@NotNull LocalDateTime from, @Nullable LocalDateTime to, @Nullable @Max(200) Integer pageSize);
-
-    List<GetExecutionFactDTO> getInRangeForParticipant(@NotNull LocalDateTime from, @Nullable LocalDateTime to,
-                                                       @NotNull UUID participantId, @Nullable @Max(200) Integer pageSize);
-
-    void deleteExecutionFact(UUID factId);
+    void deleteExecutionFact(@NotNull UUID factId);
 
 }

@@ -111,8 +111,8 @@ public final class Http {
             headers.forEach(builder::header);
             try {
                 HttpResponse<String> response = CLIENT.send(builder.build(), HttpResponse.BodyHandlers.ofString());
-                return new Response(method + " " + uri(), response.statusCode(),
-                        response.headers().firstValue("Content-Type").orElse(""), response.body());
+                return new Response(method + " " + uri(), response.statusCode(), response.headers().map(),
+                        response.body());
             } catch (IOException e) {
                 throw new IllegalStateException("Cannot reach " + uri() + " - is the system under test running?", e);
             } catch (InterruptedException e) {

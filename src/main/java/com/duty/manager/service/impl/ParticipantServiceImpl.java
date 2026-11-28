@@ -2,6 +2,7 @@ package com.duty.manager.service.impl;
 
 import com.duty.manager.dto.ChangePasswordDTO;
 import com.duty.manager.dto.GetParticipantDTO;
+import com.duty.manager.dto.PageResponse;
 import com.duty.manager.dto.RegisterParticipantDTO;
 import com.duty.manager.entity.Participant;
 import com.duty.manager.entity.Role;
@@ -10,24 +11,24 @@ import com.duty.manager.repository.RoleRepository;
 import com.duty.manager.service.ParticipantService;
 import com.duty.manager.service.ServiceException;
 import com.duty.manager.service.UserDetailsProvider;
+import jakarta.annotation.PostConstruct;
 import jakarta.transaction.Transactional;
-import jakarta.validation.constraints.Max;
-import jakarta.validation.constraints.Min;
-import jakarta.validation.constraints.NotNull;
 import org.modelmapper.ModelMapper;
 import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 
-import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
-import java.util.function.Supplier;
 
 @Service
 @Transactional
 public class ParticipantServiceImpl extends RoleBasedMappingService implements ParticipantService, UserDetailsProvider<Participant> {
+
+    private static final Sort ORDER = Sort.by("fullName", "id");
 
     private final ParticipantRepository participantRepository;
     private final ModelMapper modelMapper;
@@ -45,61 +46,67 @@ public class ParticipantServiceImpl extends RoleBasedMappingService implements P
         this.roleRepository = roleRepository;
     }
 
+    @PostConstruct
+    private void configureModelMapper() {
+        modelMapper.typeMap(Participant.class, GetParticipantDTO.class)
+                .addMappings(mapping -> mapping.map(src -> src.getRole().getName(), GetParticipantDTO::setRole));
+    }
+
     @Override
     public UUID registerParticipant(RegisterParticipantDTO registerParticipantDTO) {
-        throwExceptionIfEmailIsTaken(registerParticipantDTO);
+        if (participantRepository.findByEmail(registerParticipantDTO.getEmail()).isPresent()) {
+            throw new ServiceException("Email is already taken", HttpStatus.CONFLICT);
+        }
         Participant newParticipant = modelMapper.map(registerParticipantDTO, Participant.class);
         newParticipant.setPassword(passwordEncoder.encode(newParticipant.getPassword()));
         newParticipant.setRole(roleRepository.findByName(Role.PARTICIPANT.getName())
-                .orElseThrow(()->new ServiceException("Roles are not configured in the database")));
+                .orElseThrow(() -> new ServiceException("Roles are not configured in the database",
+                        HttpStatus.INTERNAL_SERVER_ERROR)));
         return participantRepository.saveAndFlush(newParticipant).getId();
     }
 
-    private void throwExceptionIfEmailIsTaken(RegisterParticipantDTO registerParticipantDTO) {
-        if (participantRepository.findByEmail(registerParticipantDTO.getEmail()).isPresent()) {
-            throw new ServiceException("Email is already taken");
-        }
+    @Override
+    public GetParticipantDTO getParticipant(UUID id) {
+        return mapToGetDTO(getRawParticipant(id));
     }
 
     @Override
-    public GetParticipantDTO getParticipant(String identifier) {
-        return mapToGetDTO(getRawParticipant(identifier));
+    public GetParticipantDTO getParticipantByEmail(String email) {
+        return mapToGetDTO(participantRepository.findByEmail(email).orElseThrow(() -> notFound(email)));
     }
 
-    private Participant getRawParticipant(String identifier) {
-        try {
-            UUID id = UUID.fromString(identifier);
-            return participantRepository.findById(id).orElseThrow(notFound(identifier));
-        } catch (IllegalArgumentException e) {
-            return participantRepository.findByEmail(identifier).orElseThrow(notFound(identifier));
-        }
+    private Participant getRawParticipant(UUID id) {
+        return participantRepository.findById(id).orElseThrow(() -> notFound(id.toString()));
     }
 
     private GetParticipantDTO mapToGetDTO(Participant participant) {
         return super.mapToDto(participant, GetParticipantDTO.class, Role.GUEST);
     }
 
-    private Supplier<ServiceException> notFound(String identifier) {
-        return () -> new ServiceException("Participant with identifier %s not found".formatted(identifier));
+    private ServiceException notFound(String identifier) {
+        return new ServiceException("Participant %s not found".formatted(identifier), HttpStatus.NOT_FOUND);
     }
 
     @Override
-    public List<GetParticipantDTO> getParticipants(@Min(0) @NotNull Integer page, @Max(200) @NotNull Integer pageSize) {
-        return participantRepository.findAll(PageRequest.of(page, pageSize)).stream().map(this::mapToGetDTO).toList();
+    public PageResponse<GetParticipantDTO> getParticipants(Integer page, Integer pageSize) {
+        return PageResponse.of(participantRepository.findAll(PageRequest.of(page, pageSize, ORDER)), this::mapToGetDTO);
     }
 
     @Override
-    public void changePassword(String identifier, @NotNull ChangePasswordDTO changePasswordDTO) {
-        Participant participant = getRawParticipant(identifier);
-        if(passwordEncoder.matches(changePasswordDTO.getOldPassword(), participant.getPassword())) {
-            participant.setPassword(passwordEncoder.encode(changePasswordDTO.getNewPassword()));
-        } else {
-            throw new ServiceException("Old password incorrect.", HttpStatus.BAD_REQUEST);
+    public void changePassword(UUID id, ChangePasswordDTO changePasswordDTO, Authentication authentication) {
+        Participant participant = getRawParticipant(id);
+        if (!participant.getEmail().equals(authentication.getName()) && !containsRole(authentication, Role.ADMIN)) {
+            throw new ServiceException("You may change only your own password", HttpStatus.FORBIDDEN);
         }
+        if (!passwordEncoder.matches(changePasswordDTO.getOldPassword(), participant.getPassword())) {
+            throw new ServiceException("Old password is incorrect", HttpStatus.BAD_REQUEST);
+        }
+        participant.setPassword(passwordEncoder.encode(changePasswordDTO.getNewPassword()));
     }
 
     @Override
     public Optional<Participant> getUserByIdentifier(String identifier) {
         return participantRepository.findByEmail(identifier);
     }
+
 }

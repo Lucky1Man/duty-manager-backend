@@ -1,7 +1,7 @@
 package com.duty.manager.dto;
 
-import com.duty.manager.entity.Role;
 import com.fasterxml.jackson.annotation.JsonGetter;
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -13,6 +13,7 @@ import java.util.UUID;
 @Data
 @AllArgsConstructor
 @NoArgsConstructor
+@JsonPropertyOrder({"id", "fullName", "email", "role"})
 public class GetParticipantDTO extends GetSecuredDTO {
 
     private UUID id;
@@ -21,10 +22,8 @@ public class GetParticipantDTO extends GetSecuredDTO {
 
     private String email;
 
-    private Role role;
-
-    private String jwt;
-
+    /** ADMIN, PARTICIPANT or GUEST. */
+    private String role;
 
     @JsonGetter
     public String getFullName() {
