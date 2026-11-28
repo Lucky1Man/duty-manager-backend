@@ -95,8 +95,9 @@ INSERT INTO public.participants (id, email, full_name, password, version, role_i
 INSERT INTO public.participants (id, email, full_name, password, version, role_id) VALUES ('cdddb84c-3830-4761-a312-39bb4baa4772', 'orest@gmail.com', 'Orest', '$2a$10$Eqe/nRfjgE8CfdPND5XCYONI.xnw1x/J3ANnXqocjx/uLIC0trYvq', 0, '5bd48aa6-2829-40da-93df-88563633578c');
 INSERT INTO public.participants (id, email, full_name, password, version, role_id) VALUES ('2a8163b7-8144-493a-b23e-c96dafd5d5cc', 'anonim@gmail.com', 'Anonim', '$2a$10$ZjzjFOe9qaiUMFhIz7nwAOAiLQq.4CmMZ5f7rJvvyPa9pAk/9FnEe', 0, 'bd2dc76e-9117-42c3-882f-d440f51a7641');
 
--- create extension IF NOT EXISTS pg_trgm;
--- CREATE INDEX templates_name_fuzzy_search_index ON templates USING GIN (name gin_trgm_ops);
+-- Fuzzy template search (TemplateRepository.fuzzySearchByName) needs trigram similarity.
+CREATE EXTENSION IF NOT EXISTS pg_trgm;
+CREATE INDEX IF NOT EXISTS templates_name_fuzzy_search_index ON templates USING GIN (name gin_trgm_ops);
 
 -- grant all on duty_manager.public.testimonies to "";
 -- grant all on duty_manager.public.roles to "";
