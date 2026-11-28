@@ -1,0 +1,19 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Execution fact",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "startTime", "finishTime", "executorFullName", "executorId", "templateName", "testimonies",
+               "description", "templateId"],
+  "properties": {
+    "id": { "$ref": "common.json#/definitions/uuid" },
+    "startTime": { "$ref": "common.json#/definitions/dateTime" },
+    "finishTime": { "$ref": "common.json#/definitions/nullableDateTime" },
+    "executorFullName": { "$ref": "common.json#/definitions/text" },
+    "executorId": { "$ref": "common.json#/definitions/uuid" },
+    "templateName": { "$ref": "common.json#/definitions/nullableText" },
+    "testimonies": { "type": "array", "items": { "$ref": "testimony.json" } },
+    "description": { "$ref": "common.json#/definitions/text" },
+    "templateId": { "$ref": "common.json#/definitions/nullableUuid" }
+  }
+}

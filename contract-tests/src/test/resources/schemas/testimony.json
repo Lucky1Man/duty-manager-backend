@@ -1,0 +1,15 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Testimony",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "witnessId", "witnessFullName", "executionFactId", "templateName", "timestamp"],
+  "properties": {
+    "id": { "$ref": "common.json#/definitions/uuid" },
+    "witnessId": { "$ref": "common.json#/definitions/uuid" },
+    "witnessFullName": { "$ref": "common.json#/definitions/text" },
+    "executionFactId": { "$ref": "common.json#/definitions/uuid" },
+    "templateName": { "$ref": "common.json#/definitions/nullableText" },
+    "timestamp": { "$ref": "common.json#/definitions/dateTime" }
+  }
+}

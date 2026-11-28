@@ -1,0 +1,14 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Participant",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "fullName", "email", "role", "jwt"],
+  "properties": {
+    "id": { "$ref": "common.json#/definitions/uuid" },
+    "fullName": { "$ref": "common.json#/definitions/text" },
+    "email": { "$ref": "common.json#/definitions/text" },
+    "role": { "$ref": "common.json#/definitions/role" },
+    "jwt": { "description": "QUIRK Q5: always present, null outside the login response.", "type": "null" }
+  }
+}

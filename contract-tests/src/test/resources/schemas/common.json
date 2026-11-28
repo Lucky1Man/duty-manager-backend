@@ -1,0 +1,34 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Shared definitions",
+  "definitions": {
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+    },
+    "nullableUuid": {
+      "anyOf": [{ "type": "null" }, { "$ref": "#/definitions/uuid" }]
+    },
+    "dateTime": {
+      "description": "ISO-8601 with offset, shown in the zone of the Time-Zone request header, e.g. 2026-11-28T12:11:00.358639Z",
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})$"
+    },
+    "nullableDateTime": {
+      "anyOf": [{ "type": "null" }, { "$ref": "#/definitions/dateTime" }]
+    },
+    "text": { "type": "string", "minLength": 1 },
+    "nullableText": { "type": ["string", "null"], "minLength": 1 },
+    "role": {
+      "description": "QUIRK Q3: the role is the raw database entity, including its internal id.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "name", "authority"],
+      "properties": {
+        "id": { "$ref": "#/definitions/uuid" },
+        "name": { "enum": ["ADMIN", "PARTICIPANT", "GUEST"] },
+        "authority": { "enum": ["ROLE_ADMIN", "ROLE_PARTICIPANT", "ROLE_GUEST"] }
+      }
+    }
+  }
+}
