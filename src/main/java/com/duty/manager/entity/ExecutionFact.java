@@ -16,6 +16,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.ToString;
+import org.hibernate.annotations.BatchSize;
 import org.hibernate.validator.constraints.Length;
 import org.springframework.format.annotation.DateTimeFormat;
 
@@ -69,7 +70,12 @@ public class ExecutionFact {
     @Length(min = 1, max = 500)
     private String description;
 
+    /**
+     * Loaded for a whole page of facts at once (one query with all fact ids) instead of one query per fact.
+     * The size covers the largest page (PageResponse.MAX_PAGE_SIZE).
+     */
     @OneToMany(mappedBy = "executionFact")
+    @BatchSize(size = 200)
     private Set<Testimony> testimonies;
 
     @Version
