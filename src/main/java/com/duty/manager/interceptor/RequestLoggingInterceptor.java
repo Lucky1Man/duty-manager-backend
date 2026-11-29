@@ -11,6 +11,10 @@ import org.springframework.web.servlet.HandlerInterceptor;
 
 import java.util.Optional;
 
+/**
+ * One line per request at DEBUG (off by default, like the microservices, which do not log requests).
+ * Enable with logging.level.REQUEST_LOG=DEBUG.
+ */
 @Component
 public class RequestLoggingInterceptor implements HandlerInterceptor {
 
@@ -18,17 +22,22 @@ public class RequestLoggingInterceptor implements HandlerInterceptor {
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        request.setAttribute("startTime", System.currentTimeMillis());
+        if (log.isDebugEnabled()) {
+            request.setAttribute("startTime", System.currentTimeMillis());
+        }
         return true;
     }
 
     @Override
     public void afterCompletion(HttpServletRequest request, HttpServletResponse response,
                                 Object handler, Exception ex) {
-        long duration = System.currentTimeMillis() - (long) request.getAttribute("startTime");
+        if (!log.isDebugEnabled() || !(request.getAttribute("startTime") instanceof Long startTime)) {
+            return;
+        }
+        long duration = System.currentTimeMillis() - startTime;
         String principal = Optional.ofNullable(SecurityContextHolder.getContext().getAuthentication())
                 .map(Authentication::getName).orElse("anonymous");
-        log.info("{\"endpoint\":\"{} {}\",\"status\":{},\"duration_ms\":{},\"user\":\"{}\"}",
+        log.debug("{\"endpoint\":\"{} {}\",\"status\":{},\"duration_ms\":{},\"user\":\"{}\"}",
                 request.getMethod(), request.getRequestURI(),
                 response.getStatus(), duration, principal);
     }
