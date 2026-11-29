@@ -87,6 +87,18 @@ alter table if exists testimonies
         foreign key (witness_id)
             references participants;
 
+-- Indexes for the real query shapes (the same set the microservices' execution-service has).
+-- Fact lists: time ranges, newest start time first, optionally of one executor.
+CREATE INDEX IF NOT EXISTS execution_facts_start_time_index ON execution_facts (start_time DESC, id DESC);
+CREATE INDEX IF NOT EXISTS execution_facts_finish_time_index ON execution_facts (finish_time);
+CREATE INDEX IF NOT EXISTS execution_facts_executor_id_index ON execution_facts (executor_id, start_time DESC);
+-- Facts of a template, when the template is deleted.
+CREATE INDEX IF NOT EXISTS execution_facts_template_id_index ON execution_facts (template_id);
+-- Testimonies of a fact. The unique (witness_id, execution_fact_id) index can not serve this: wrong first column.
+CREATE INDEX IF NOT EXISTS testimonies_execution_fact_id_index ON testimonies (execution_fact_id);
+-- Participant list, sorted by full name.
+CREATE INDEX IF NOT EXISTS participants_full_name_index ON participants (full_name, id);
+
 INSERT INTO public.roles (id, name) VALUES ('5bd48aa6-2829-40da-93df-88563633578c', 'ADMIN');
 INSERT INTO public.roles (id, name) VALUES ('2eda9278-dfe5-471e-9678-bca1a5ace451', 'PARTICIPANT');
 INSERT INTO public.roles (id, name) VALUES ('bd2dc76e-9117-42c3-882f-d440f51a7641', 'GUEST');
