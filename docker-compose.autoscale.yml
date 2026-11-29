@@ -1,0 +1,32 @@
+# Autoscaling overlay for the monolith (same demo as the microservices' execution-service):
+# - every app instance gets at most half a CPU core, so one instance saturates under load;
+# - the app has no host port any more: an nginx gateway on port 8080 balances over all instances;
+# - pool 20 per instance, so 4 instances (80 connections) stay under PostgreSQL's default limit of 100;
+# - a health check, so autoscale.py ignores instances that are still starting.
+# Usage: see autoscale.py.
+services:
+  app:
+    ports: !reset []
+    cpus: 0.5
+    environment:
+      SPRING_DATASOURCE_HIKARI_MAXIMUM_POOL_SIZE: "20"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/actuator/health | grep -q UP"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+
+  gateway:
+    image: nginx:1.27.5   # 1.27.3+ re-resolves upstream names ("resolve")
+    ports:
+      - "8080:80"
+    volumes:
+      - ./gateway/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fs http://localhost/gateway/health"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
