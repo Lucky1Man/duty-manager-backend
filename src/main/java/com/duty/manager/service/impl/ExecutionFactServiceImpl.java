@@ -24,6 +24,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -89,19 +90,20 @@ public class ExecutionFactServiceImpl extends RoleBasedMappingService implements
     /** Participants record facts only for themselves; admins may record for anyone. */
     @Override
     public UUID recordExecutionFact(RecordExecutionFactDTO factDTO) {
-        authAwareCall(authentication -> {
-            boolean forThemselves = participantRepository.findByEmail(authentication.getName())
-                    .map(caller -> caller.getId().equals(factDTO.getExecutorId()))
-                    .orElse(false);
-            if (!forThemselves && !containsRole(authentication, Role.ADMIN)) {
-                throw new ServiceException("You may record execution facts only for yourself", HttpStatus.FORBIDDEN);
-            }
-        });
-        if (!participantRepository.existsById(factDTO.getExecutorId())) {
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        boolean forThemselves = participantRepository.findByEmail(authentication.getName())
+                .map(caller -> caller.getId().equals(factDTO.getExecutorId()))
+                .orElse(false);
+        if (!forThemselves && !containsRole(authentication, Role.ADMIN)) {
+            throw new ServiceException("You may record execution facts only for yourself", HttpStatus.FORBIDDEN);
+        }
+        // The caller was just loaded, so the executor needs a lookup only when an admin records for someone else.
+        if (!forThemselves && !participantRepository.existsById(factDTO.getExecutorId())) {
             throw new ServiceException("Executor %s does not exist".formatted(factDTO.getExecutorId()),
                     HttpStatus.UNPROCESSABLE_ENTITY);
         }
-        if (factDTO.getTemplateId() != null && !templateRepository.existsById(factDTO.getTemplateId())) {
+        // Loaded once here; the mapping below then gets the same managed instance without another select.
+        if (factDTO.getTemplateId() != null && templateRepository.findById(factDTO.getTemplateId()).isEmpty()) {
             throw new ServiceException("Template %s does not exist".formatted(factDTO.getTemplateId()),
                     HttpStatus.UNPROCESSABLE_ENTITY);
         }
