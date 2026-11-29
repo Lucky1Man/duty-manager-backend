@@ -13,6 +13,7 @@ import com.duty.manager.service.TestimonyService;
 import com.duty.manager.service.TimeService;
 import jakarta.transaction.Transactional;
 import org.modelmapper.ModelMapper;
+import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
@@ -70,12 +71,13 @@ public class TestimonyServiceImpl extends RoleBasedMappingService implements Tes
     @Override
     public PageResponse<GetTestimonyDTO> getTestimoniesForExecutionFact(UUID executionFactId, Integer page,
                                                                         Integer pageSize) {
-        if (!executionFactRepository.existsById(executionFactId)) {
+        Page<Testimony> testimonies =
+                testimonyRepository.findAllByExecutionFactId(executionFactId, PageRequest.of(page, pageSize, ORDER));
+        // A testimony references its fact (foreign key), so only an empty page needs the existence check.
+        if (testimonies.isEmpty() && !executionFactRepository.existsById(executionFactId)) {
             throw notFound(executionFactId);
         }
-        return PageResponse.of(
-                testimonyRepository.findAllByExecutionFactId(executionFactId, PageRequest.of(page, pageSize, ORDER)),
-                testimony -> super.mapToDto(testimony, GetTestimonyDTO.class, Role.GUEST));
+        return PageResponse.of(testimonies, testimony -> super.mapToDto(testimony, GetTestimonyDTO.class, Role.GUEST));
     }
 
     private static ServiceException notFound(UUID executionFactId) {
