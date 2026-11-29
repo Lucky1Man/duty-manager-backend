@@ -7,6 +7,8 @@ import com.duty.manager.dto.PageResponse;
 import com.duty.manager.dto.RecordExecutionFactDTO;
 import com.duty.manager.entity.ExecutionFact;
 import com.duty.manager.entity.Role;
+import com.duty.manager.entity.Template;
+import com.duty.manager.entity.Testimony;
 import com.duty.manager.repository.ExecutionFactRepository;
 import com.duty.manager.repository.ParticipantRepository;
 import com.duty.manager.repository.TemplateRepository;
@@ -29,7 +31,6 @@ import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
 import java.util.Comparator;
-import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
 
@@ -72,10 +73,6 @@ public class ExecutionFactServiceImpl extends RoleBasedMappingService implements
                         .map(source.getExecutorId()).setExecutor(null);
                 with(req -> timeService.utcNow()).map().setStartTime(null);
             }
-        });
-        this.modelMapper.createTypeMap(ExecutionFact.class, GetExecutionFactDTO.class).addMappings(mapping -> {
-            mapping.map(src -> src.getExecutor().getId(), GetExecutionFactDTO::setExecutorId);
-            mapping.map(src -> src.getTemplate().getId(), GetExecutionFactDTO::setTemplateId);
         });
     }
 
@@ -159,12 +156,34 @@ public class ExecutionFactServiceImpl extends RoleBasedMappingService implements
                 this::mapEntityToGetDTO);
     }
 
+    /**
+     * Plain code instead of ModelMapper: this runs for every fact of every list page, and ModelMapper's
+     * reflective mapping of the fact, its executor, template and testimonies was a large part of the request.
+     * Guests get masked names and descriptions, as with every other DTO.
+     */
     private GetExecutionFactDTO mapEntityToGetDTO(ExecutionFact fact) {
-        GetExecutionFactDTO getDTO = super.mapToDto(fact, GetExecutionFactDTO.class, Role.GUEST);
-        List<GetTestimonyDTO> testimonies = getDTO.getTestimonies().stream().sorted(TESTIMONY_ORDER).toList();
-        testimonies.forEach(t -> t.setSecured(getDTO.isSecured()));
-        getDTO.setTestimonies(testimonies);
+        boolean secured = roleAwareCall(isGuest -> isGuest, Role.GUEST);
+        Template template = fact.getTemplate();
+        GetExecutionFactDTO getDTO = new GetExecutionFactDTO();
+        getDTO.setSecured(secured);
+        getDTO.setId(fact.getId());
+        getDTO.setStartTime(RequestTimeZone.fromUtc(fact.getStartTime()));
+        getDTO.setFinishTime(RequestTimeZone.fromUtc(fact.getFinishTime()));
+        getDTO.setExecutorId(fact.getExecutor().getId());
+        getDTO.setExecutorFullName(fact.getExecutor().getFullName());
+        getDTO.setTemplateId(template == null ? null : template.getId());
+        getDTO.setTemplateName(template == null ? null : template.getName());
+        getDTO.setDescription(fact.getDescription());
+        getDTO.setTestimonies(fact.getTestimonies().stream()
+                .map(ExecutionFactServiceImpl::mapTestimonyToGetDTO)
+                .sorted(TESTIMONY_ORDER)
+                .toList());
         return getDTO;
+    }
+
+    private static GetTestimonyDTO mapTestimonyToGetDTO(Testimony testimony) {
+        return new GetTestimonyDTO(testimony.getId(), testimony.getWitness().getId(),
+                testimony.getWitness().getFullName(), RequestTimeZone.fromUtc(testimony.getTimestamp()));
     }
 
     @Override
