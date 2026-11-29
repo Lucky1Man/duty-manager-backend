@@ -47,10 +47,10 @@ public class TestimonyServiceImpl extends RoleBasedMappingService implements Tes
 
     @Override
     public UUID testifyExecutionFact(UUID executionFactId, Authentication authentication) {
-        UUID witnessId = participantRepository.findByEmail(authentication.getName())
-                .orElseThrow(() -> new ServiceException("Participant %s not found".formatted(authentication.getName()),
-                        HttpStatus.NOT_FOUND))
-                .getId();
+        UUID witnessId = callerId(authentication);
+        if (witnessId == null) {
+            throw new ServiceException("Participant %s not found".formatted(authentication.getName()), HttpStatus.NOT_FOUND);
+        }
         ExecutionFact fact = executionFactRepository.findById(executionFactId).orElseThrow(() -> notFound(executionFactId));
         if (fact.getExecutor().getId().equals(witnessId)) {
             throw new ServiceException("You can not testify your own execution fact", HttpStatus.FORBIDDEN);

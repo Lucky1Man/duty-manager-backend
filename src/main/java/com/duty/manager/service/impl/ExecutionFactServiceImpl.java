@@ -88,13 +88,12 @@ public class ExecutionFactServiceImpl extends RoleBasedMappingService implements
     @Override
     public UUID recordExecutionFact(RecordExecutionFactDTO factDTO) {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
-        boolean forThemselves = participantRepository.findByEmail(authentication.getName())
-                .map(caller -> caller.getId().equals(factDTO.getExecutorId()))
-                .orElse(false);
+        boolean forThemselves = factDTO.getExecutorId() != null
+                && factDTO.getExecutorId().equals(callerId(authentication));
         if (!forThemselves && !containsRole(authentication, Role.ADMIN)) {
             throw new ServiceException("You may record execution facts only for yourself", HttpStatus.FORBIDDEN);
         }
-        // The caller was just loaded, so the executor needs a lookup only when an admin records for someone else.
+        // The caller is known from the token, so the executor needs a lookup only when an admin records for someone else.
         if (!forThemselves && !participantRepository.existsById(factDTO.getExecutorId())) {
             throw new ServiceException("Executor %s does not exist".formatted(factDTO.getExecutorId()),
                     HttpStatus.UNPROCESSABLE_ENTITY);
