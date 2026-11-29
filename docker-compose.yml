@@ -36,16 +36,16 @@ services:
         condition: service_healthy
 
   prometheus:
-    image: prom/prometheus:latest
+    image: prom/prometheus:v2.53.0   # same version as the microservices stack
     volumes:
       - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
-    expose:
-      - "9090"
+    ports:
+      - "9090:9090"
     depends_on:
       - app
 
   grafana:
-    image: grafana/grafana:latest
+    image: grafana/grafana:12.1.0
     ports:
       - "3000:3000"
     environment:

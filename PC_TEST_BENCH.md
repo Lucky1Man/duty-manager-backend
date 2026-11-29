@@ -71,7 +71,9 @@ The PC clones the code from GitHub, so the branches must be pushed first (monoli
 
 ### 1.2 Virtualization (skip if A = True)
 
-Enable Intel VT-x in the BIOS, then check A again.
+If A = False, first check `(Get-CimInstance Win32_ComputerSystem).HypervisorPresent`: when WSL2 or Docker
+Desktop already runs a hypervisor, Windows reports A as False even though VT-x is on. True there = skip this
+step. Otherwise enable Intel VT-x in the BIOS, then check A again.
 
 ### 1.3 WSL and a Linux distribution
 
@@ -185,7 +187,7 @@ Make Windows as quiet as possible: it shares the same 6 cores with the test.
 ```bash
 sudo systemctl start docker
 cd ~/dutydesk/monolith
-docker compose up -d --build                  # app on 8080, Prometheus, Grafana on 3000
+docker compose up -d --build                  # app on 8080, Prometheus on 9090, Grafana on 3000
 
 # Add the accounts the load generator and contract tests log in with
 # (admin@dutydesk.com / Admin1-, guest@dutydesk.com / Guest1-):
@@ -197,6 +199,7 @@ Check from the **Mac**:
 ping -c 20 <pc-ip>                                   # wired LAN: average under 1 ms, 0% loss
 curl http://<pc-ip>:8080/actuator/health             # {"status":"UP"}
 open http://<pc-ip>:3000                             # Grafana, admin / admin
+open http://<pc-ip>:9090/targets                     # Prometheus: the app target is UP
 ```
 
 Then seed and load from the Mac as described in the load generator's README.md, with `-DbaseUrl=http://<pc-ip>:8080`
@@ -213,11 +216,13 @@ Only one architecture runs at a time. Stop the monolith first (`docker compose d
 
 **Linux:** the test overlay creates the same test accounts as the monolith seed:
 ```bash
+sudo systemctl start docker                   # needed if this is the first stack of the session
 cd ~/dutydesk/microservices
 docker compose -f docker-compose.yml -f docker-compose.test.yml up -d --build --wait
 ```
-The gateway listens on port 80 (`-DbaseUrl=http://<pc-ip>:80` on the Mac), Prometheus on 9090. This stack has
-no Grafana; see its HOW_TO_RUN.md for details.
+The gateway listens on port 80 (`-DbaseUrl=http://<pc-ip>:80` on the Mac), Prometheus on 9090 and Grafana on
+3000 (`http://<pc-ip>:3000`, admin / admin, dashboard "DutyDesk Microservices"). See its HOW_TO_RUN.md for
+details.
 
 Fresh databases for the next run:
 ```bash
