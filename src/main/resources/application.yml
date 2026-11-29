@@ -9,6 +9,9 @@ spring:
     url: jdbc:postgresql://${DB_ADDRESS}:5432/${DB_NAME}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+    hikari:
+      # Equal to the microservices in total (three services with a pool of 10 each).
+      maximum-pool-size: 30
 application:
   security:
     jwt:
